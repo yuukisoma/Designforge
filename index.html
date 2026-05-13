@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>AI UI Designer Agent</title>
+
+<script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet"/>
+
+<style>
+* { box-sizing: border-box; margin: 0; }
+body { font-family: Inter, sans-serif; background: #0F172A; color: #F1F5F9; }
+.glass { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: 12px; }
+textarea { resize: vertical; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.loader { width: 40px; height: 40px; border: 4px solid #6366F1; border-top-color: transparent; border-radius: 50%; animation: spin 1s linear infinite; }
+</style>
+</head>
+
+<body>
+<div id="root"></div>
+
+<script type="text/babel">
+
+const API = "http://localhost:8000";
+
+const EXAMPLES = [
+  "Design a modern fintech dashboard with revenue charts",
+  "Create a dark SaaS landing page with pricing section",
+  "Build a health app mobile UI with patient stats",
+  "Design an e-commerce product catalog page",
+];
+
+function App() {
+
+  const [prompt, setPrompt] = React.useState("");
+  const [feedback, setFeedback] = React.useState("");
+  const [sessionId, setSessionId] = React.useState(null);
+  const [html, setHtml] = React.useState("");
+  const [spec, setSpec] = React.useState(null);
+  const [loading, setLoading] = React.useState(false);
+  const [error, setError] = React.useState("");
+
+  const iframeRef = React.useRef(null);
+
+  const sanitizeHTML = (raw) => {
+    if (!raw) return "";
+    return raw
+      .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, "")
+      .replace(/on\w+="[^"]*"/g, "")
+      .replace(/javascript:/gi, "");
+  };
+
+  const updateIframe = (content) => {
+    const iframe = iframeRef.current;
+    if (!iframe) return;
+
+    const doc = iframe.contentWindow.document;
+
+    doc.open();
+    doc.write(
+      "<!DOCTYPE html>" +
+      "<html><head>" +
+      "<script src='https://cdn.tailwindcss.com'></script>" +
+      "<style>body{margin:0}</style>" +
+      "</head><body>" +
+      content +
+      "</body></html>"
+    );
+    doc.close();
+  };
+
+  const generate = async (isIteration = false) => {
+    if (!prompt.trim()) return;
+
+    setLoading(true);
+    setError("");
+
+    try {
+      const res = await fetch(API + "/design", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt,
+          session_id: isIteration ? sessionId : null,
+          feedback: isIteration ? feedback : null,
+        }),
+      });
+
+      const data = await res.json();
+
+      const safeHTML = sanitizeHTML(data.html);
+
+      setHtml(data.html);
+      setSpec(data.design_spec);
+      setSessionId(data.session_id);
+      setFeedback("");
+
+      updateIframe(safeHTML);
+
+    } catch (e) {
+      setError("Backend not running.");
+    }
+
+    setLoading(false);
+  };
+
+  const downloadHtml = () => {
+    const blob = new Blob([html], { type: "text/html" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "design.html";
+    a.click();
+  };
+
+  return (
+    <div style={{ maxWidth: 1200, margin: "0 auto", padding: 24 }}>
+
+      <h1 style={{ textAlign: "center", marginBottom: 20 }}>✦ AI UI Designer</h1>
+
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20 }}>
+
+        <div>
+          <textarea
+            value={prompt}
+            onChange={e => setPrompt(e.target.value)}
+            placeholder="Describe UI..."
+            style={{ width: "100%", height: 100 }}
+          />
+
+          <div>
+            {EXAMPLES.map(e => (
+              <button key={e} onClick={() => setPrompt(e)}>{e}</button>
+            ))}
+          </div>
+
+          <button onClick={() => generate(false)}>Generate</button>
+
+          {html && <button onClick={downloadHtml}>Download</button>}
+        </div>
+
+        <div>
+          <iframe ref={iframeRef} style={{ width: "100%", height: 500 }} />
+        </div>
+
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+
+</script>
+</body>
+</html>
